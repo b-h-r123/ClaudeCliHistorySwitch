@@ -1,4 +1,4 @@
-# claude-history（`/history`）实现计划
+# session-history（`/history`）实现计划
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- 插件名 `claude-history`；命令 `/history`；pane id 与 `requestId` 都是 `history`；pane 标题 `会话历史`。
+- 插件名 `session-history`；命令 `/history`；pane id 与 `requestId` 都是 `history`；pane 标题 `会话历史`。
 - 只用 `$` 与标准 JS；模组里不 `import` Node 内置模块，不引入第三方依赖。
 - 模组只在本机读取：`~/.claude/projects/**/*.jsonl`、`~/.claude/history.jsonl`；不联网，不把内容发给模型。
 - 扫描上限 500 条；面板渲染上限 300 条；头部读 65536 字节，尾部读 32768 字节；history 文件只读最后 4 MiB。
@@ -62,7 +62,7 @@
 `plugin.json`：
 ```json
 {
-  "name": "claude-history",
+  "name": "session-history",
   "version": "0.1.0",
   "description": "跨项目浏览并恢复 Claude Code 会话（/history）",
   "types": "./types/index.d.ts"
@@ -74,7 +74,7 @@
 {
   "name": "bhr-mods",
   "owner": { "name": "bhr" },
-  "plugins": [{ "name": "claude-history", "source": "./" }]
+  "plugins": [{ "name": "session-history", "source": "./" }]
 }
 ```
 
@@ -92,7 +92,7 @@ export const register: Register = on => {
 }
 ```
 
-`types/index.d.ts`：定义 `SessionEntry`、`ScanStatus = 'idle' | 'scanning' | 'ready' | 'error'`、`SessionContext = { currentId: string; transcriptPath: string; platform: string }`，以及 `declare module 'claude-code' { interface PluginState { 'claude-history': { sessions: Shaped<SessionEntry[]>; context: Shaped<SessionContext>; filter: string; focusedId: string; isFilterFocused: boolean; isShowingAll: boolean; status: ScanStatus; message: string } } }`。
+`types/index.d.ts`：定义 `SessionEntry`、`ScanStatus = 'idle' | 'scanning' | 'ready' | 'error'`、`SessionContext = { currentId: string; transcriptPath: string; platform: string }`，以及 `declare module 'claude-code' { interface PluginState { 'session-history': { sessions: Shaped<SessionEntry[]>; context: Shaped<SessionContext>; filter: string; focusedId: string; isFilterFocused: boolean; isShowingAll: boolean; status: ScanStatus; message: string } } }`。
 
 `tsconfig.json`（引擎加载后会生成 `.claude-plugin/types/tsconfig.json`）：
 ```json
@@ -176,7 +176,7 @@ Expected: 无 refusal；模块能被读取。
 
 ```bash
 git add .claude-plugin hooks types .gitignore
-git commit -m "feat: scaffold claude-history and parse session JSONL
+git commit -m "feat: scaffold session-history and parse session JSONL
 
 Co-Authored-By: Claude Code <noreply@anthropic.com>"
 ```
@@ -577,7 +577,7 @@ test('the pane renders a session row and its detail', async ($, on) => {
     return { value: { value: seeded[e.key], version: 1 } }
   })
   const ui = await $.ui.mount({
-    plugin: 'claude-history', component: 'Pane', requestId: 'history', surface: 'terminal',
+    plugin: 'session-history', component: 'Pane', requestId: 'history', surface: 'terminal',
     props: { title: '会话历史', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
   })
   expect((await ui.find({ type: 'Text', text: /测试会话/ }))?.text).toContain('测试会话')
@@ -653,7 +653,7 @@ Co-Authored-By: Claude Code <noreply@anthropic.com>"
 
 - [ ] **Step 1: 写 README**
 
-中文，包含：功能、快捷健（`↑↓`、Enter、`f`、`a`、`r`、Esc）、同项目/跨项目行为、限制（只列本机会话；跨项目要新窗口；新窗口仅 Windows；目标 2.1.332+）、安装（开发 `claude --plugin-dir "D:\ClaudeCodeHistory"`；日常先征得同意后 `claude plugin marketplace add "D:\ClaudeCodeHistory"` + `claude plugin install claude-history@bhr-mods`；改代码后 `/reload-plugins`）、隐私（只读本地、不联网）。
+中文，包含：功能、快捷健（`↑↓`、Enter、`f`、`a`、`r`、Esc）、同项目/跨项目行为、限制（只列本机会话；跨项目要新窗口；新窗口仅 Windows；目标 2.1.332+）、安装（开发 `claude --plugin-dir "D:\ClaudeCodeHistory"`；日常先征得同意后 `claude plugin marketplace add "D:\ClaudeCodeHistory"` + `claude plugin install session-history@bhr-mods`；改代码后 `/reload-plugins`）、隐私（只读本地、不联网）。
 
 - [ ] **Step 2: 跑完整校验**
 

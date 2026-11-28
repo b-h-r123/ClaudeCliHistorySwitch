@@ -56,7 +56,7 @@
 ## 5. 文件布局（仓库根 = 插件根）
 
 ```
-.claude-plugin/plugin.json        # name: claude-history, version 0.1.0
+.claude-plugin/plugin.json        # name: session-history, version 0.1.0
 .claude-plugin/marketplace.json   # 以本仓库为 marketplace，source: "./"
 hooks/hooks.json                  # modules: ["./register.tsx"]
 hooks/register.tsx                # 注册命令、扫描、面板渲染、按键处理
@@ -207,7 +207,7 @@ type SessionEntry = {
 - 开发：`claude --plugin-dir D:\ClaudeCodeHistory`（仅该会话生效）。
 - 日常：把仓库作为文件夹 marketplace 加入并安装（改配置前先征得用户同意）：
   - `claude plugin marketplace add D:\ClaudeCodeHistory`
-  - `claude plugin install claude-history@<marketplace-name>`
+  - `claude plugin install session-history@bhr-mods`
   - 改代码后 `/reload-plugins`。
 - git：仓库根即 `D:\ClaudeCodeHistory`；先提交设计文档，随后按「脚手架 + 数据层」「UI + 恢复」「测试 + README」分阶段提交。
 - 提交信息末尾带 `Co-Authored-By: Claude Code <noreply@anthropic.com>`。
