@@ -1,7 +1,14 @@
-import { atom, read, update, type Engine, type Register } from 'claude-code'
+import {
+  atom,
+  read,
+  update,
+  type EngineInterface,
+  type Register,
+  type RenderSurface,
+} from 'claude-code'
 
 import type { ScanStatus, SessionContext, SessionEntry } from '../types'
-import { activateSession } from './activate'
+import { activateSession, resumeCommand } from './activate'
 import { scanSessions, type ScanOptions, type ScanResult } from './scan'
 import { truncateCells } from './sessions'
 import { buildPaneView, formatHeadlessSummary, type PaneView } from './view'
@@ -54,7 +61,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function refresh($: Engine): Promise<ScanResult> {
+async function refresh($: EngineInterface): Promise<ScanResult> {
   await update($, statusAtom, () => 'scanning')
 
   try {
@@ -91,38 +98,54 @@ async function refresh($: Engine): Promise<ScanResult> {
   }
 }
 
-async function focusKey($: Engine, key: string): Promise<void> {
+async function focusKey($: EngineInterface, key: string): Promise<void> {
   await $.ui.focus({ requestId: PANE_ID, key })
 }
 
-async function focusFirst($: Engine, view: PaneView): Promise<void> {
+async function focusFirst($: EngineInterface, view: PaneView): Promise<void> {
   await focusKey($, view.rows[0]?.key ?? 'filter')
 }
 
-async function toggleAll($: Engine): Promise<void> {
+async function toggleAll($: EngineInterface): Promise<void> {
   const next = !(await read($, isShowingAllAtom))
   await update($, isShowingAllAtom, () => next)
   await $.store.set('show-command-only', next)
 }
 
-async function focusFilterIfAllowed($: Engine): Promise<void> {
+async function focusFilterIfAllowed($: EngineInterface): Promise<void> {
   if (await read($, isFilterFocusedAtom)) return
   await focusKey($, 'filter')
 }
 
-async function toggleAllIfAllowed($: Engine): Promise<void> {
+async function toggleAllIfAllowed($: EngineInterface): Promise<void> {
   if (await read($, isFilterFocusedAtom)) return
   await toggleAll($)
 }
 
-async function refreshIfAllowed($: Engine): Promise<void> {
+async function refreshIfAllowed($: EngineInterface): Promise<void> {
   if (await read($, isFilterFocusedAtom)) return
   await refresh($)
 }
 
-async function pick($: Engine, entry: SessionEntry): Promise<void> {
+export async function resetFilterForOpen(
+  $: EngineInterface,
+  isOpen: boolean,
+): Promise<void> {
+  if (isOpen) return
+  await update($, filterAtom, () => '')
+}
+
+async function pick(
+  $: EngineInterface,
+  entry: SessionEntry,
+  surface?: RenderSurface,
+): Promise<void> {
   await $.ui.close({ id: PANE_ID })
-  const context = await read($, contextAtom)
+
+  const [context, info] = await Promise.all([
+    read($, contextAtom),
+    $.session.info(),
+  ])
 
   const result = await activateSession(
     $,
@@ -131,12 +154,22 @@ async function pick($: Engine, entry: SessionEntry): Promise<void> {
       currentTranscriptPath: context.transcriptPath,
       platform: context.platform,
       pluginRoot: $.plugin.root,
+      canOpenWindow: !info.isWorkspaceRemote && !info.isHosted,
+      ...(surface !== undefined ? { surface } : {}),
     },
   )
 
-  if (result === 'current') $.ui.toast('已经是当前会话')
-  else if (result === 'opened-window') $.ui.toast('已在新窗口打开')
-  else if (result === 'copied') $.ui.toast('无法打开新窗口，命令已复制')
+  if (result === 'current') {
+    $.ui.toast('已经是当前会话')
+  } else if (result === 'opened-window') {
+    $.ui.toast('已在新窗口启动')
+  } else if (result === 'copied') {
+    $.ui.toast('无法打开新窗口，命令已复制')
+  } else if (result === 'copy-failed') {
+    const command = resumeCommand(entry.cwd, entry.id, context.platform)
+    $.ui.log(command)
+    $.ui.toast(`无法复制，请手动运行：${command}`)
+  }
 }
 
 export const register: Register = on => {
@@ -155,6 +188,10 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: PANE_ID }, async $ => {
+    const panes = await $.ui.panes()
+    const isOpen = panes.some(pane => pane.id === PANE_ID)
+    await resetFilterForOpen($, isOpen)
+
     const result = await refresh($)
     const surfaces = await $.session.surfaces()
 
@@ -179,7 +216,9 @@ export const register: Register = on => {
     }
 
     return {}
-  })
+  }).catch(($, e, next) =>
+    next.called ? next(e) : { text: '无法打开会话历史面板' },
+  )
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
     const { Box, Text, Button, Input } = $.ui.resolve(e)
@@ -209,9 +248,9 @@ export const register: Register = on => {
     })
 
     const byId = new Map(entries.map(entry => [entry.id, entry]))
-    const pickRow = (id: string) => {
+    const pickRow = (id: string, surface?: RenderSurface) => {
       const entry = byId.get(id)
-      if (entry !== undefined) void pick($, entry)
+      if (entry !== undefined) void pick($, entry, surface)
     }
 
     return (
@@ -241,7 +280,7 @@ export const register: Register = on => {
                 key={row.key}
                 plain
                 autoFocus={index === 0 || undefined}
-                onPress={() => pickRow(row.id)}
+                onPress={press => pickRow(row.id, press.surface)}
               >
                 <Text dimColor={row.isCommandOnly}>{row.label}</Text>
               </Button>

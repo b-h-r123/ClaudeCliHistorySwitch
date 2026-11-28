@@ -1,4 +1,4 @@
-import type { Engine, FsEntry } from 'claude-code'
+import type { EngineInterface, FsEntry } from 'claude-code'
 
 import type { SessionEntry } from '../types'
 import {
@@ -88,7 +88,7 @@ function readCache(raw: unknown): Cache {
 }
 
 async function readRange(
-  $: Engine,
+  $: EngineInterface,
   path: string,
   offset: number,
   length: number,
@@ -98,7 +98,7 @@ async function readRange(
 }
 
 async function readHistory(
-  $: Engine,
+  $: EngineInterface,
   path: string,
 ): Promise<Map<string, HistoryPrompt>> {
   try {
@@ -113,7 +113,7 @@ async function readHistory(
 }
 
 export async function scanSessions(
-  $: Engine,
+  $: EngineInterface,
   options: ScanOptions,
 ): Promise<ScanResult> {
   const home =

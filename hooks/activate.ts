@@ -1,3 +1,5 @@
+import type { RenderSurface, UiCopyResult } from 'claude-code'
+
 import { isSameProject } from './sessions'
 
 export type ActivateTarget = {
@@ -11,6 +13,7 @@ export type ActivateResult =
   | 'switched'
   | 'opened-window'
   | 'copied'
+  | 'copy-failed'
 
 export type ActivateHost = {
   command: {
@@ -26,7 +29,10 @@ export type ActivateHost = {
     ): Promise<{ exitCode: number }>
   }
   ui: {
-    copy(input: { text: string }): Promise<unknown>
+    copy(input: {
+      text: string
+      surface?: RenderSurface
+    }): Promise<UiCopyResult>
   }
   clock: {
     sleep(ms: number): Promise<void>
@@ -55,6 +61,8 @@ export async function activateSession(
     currentTranscriptPath: string
     platform: string
     pluginRoot: string
+    canOpenWindow: boolean
+    surface?: RenderSurface
   },
 ): Promise<ActivateResult> {
   if (target.id === (await $.session.id())) return 'current'
@@ -78,7 +86,7 @@ export async function activateSession(
     }
   }
 
-  if (options.platform === 'windows') {
+  if (options.platform === 'windows' && options.canOpenWindow) {
     try {
       const result = await $.process.run(
         [
@@ -99,8 +107,11 @@ export async function activateSession(
     }
   }
 
-  await $.ui.copy({
-    text: resumeCommand(target.cwd, target.id, options.platform),
+  const command = resumeCommand(target.cwd, target.id, options.platform)
+  const copy = await $.ui.copy({
+    text: command,
+    ...(options.surface !== undefined ? { surface: options.surface } : {}),
   })
-  return 'copied'
+
+  return copy.isCopied ? 'copied' : 'copy-failed'
 }

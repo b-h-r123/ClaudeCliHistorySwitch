@@ -124,9 +124,9 @@ type SessionEntry = {
 自上而下：
 
 1. 标题行：`共 N 个会话 · M 个项目`（N 为筛选后的数量）。
-2. 筛选输入框：`key="filter"`，**不** `autoFocus`；placeholder「输入关键字筛选（标题 / 项目 / ID）」，`onInput` 更新筛选状态；`onSubmit`（Enter）把焦点移到第一行会话，不恢复。
+2. 筛选输入框：`key="filter"`，平时不 `autoFocus`；列表为空时 `autoFocus` 到筛选框。placeholder「输入关键字筛选（标题 / 项目 / ID）」，`onInput` 更新筛选状态；`onSubmit`（Enter）把焦点移到第一行会话，不恢复。
 3. 会话列表：第一行带 `autoFocus`。每行一个 `Button`（`plain`，`key="s:<session-id>"`），子元素为字符串和 `Text`：
-   - `MM-DD HH:mm`，dim；
+   - 相对时间（`<1 小时`「N 分钟前」，`<24 小时`「N 小时前」，否则 `MM-DD HH:mm`）；
    - 项目名；
    - 标题（按 `bodyColumns` 截断）；
    - 当前会话加 `●`，命令会话 dim。
@@ -142,7 +142,7 @@ type SessionEntry = {
 - 筛选：不区分大小写的子串匹配；空格分隔多个词时全部命中（AND）；匹配标题、完整 `cwd`、会话 ID。
 - 排序：始终按最后活动时间倒序，筛选不改变相对顺序。
 - 空会话：`isCommandOnly` 默认不显示；`a` 切换，偏好存入 `$.store`（记住下次）。
-- 每次 `/history` 打开时筛选条件重置为空，保证可预测。
+- 首次打开（面板当时未开）时筛选条件重置为空，保证可预测；面板已开时再次 `/history` 只刷新，保留筛选与焦点。
 
 ### 6.6 选择会话后的行为
 
@@ -158,13 +158,11 @@ type SessionEntry = {
 **其他项目**
 
 1. 关闭面板。
-2. 在目标 `cwd` 打开一个新的终端窗口运行 `claude --resume <id>`：
-   - Windows：用 `$.process.run` 执行
-     `powershell.exe -NoProfile -Command "Start-Process -FilePath 'claude' -ArgumentList '--resume','<id>' -WorkingDirectory '<cwd>'"`；
-     argv 数组传递，不经过 shell；`cwd` 中的单引号按 PowerShell 规则转义。
-   - 其他平台：不猜测终端模拟器，直接走第 4 条（README 说明）。
-3. 成功 → `$.ui.toast("已在新窗口打开")`。
-4. 启动失败 → 把 `cd "<cwd>" && claude --resume <id>` 复制到剪贴板，toast「无法打开新窗口，恢复命令已复制」。
+2. 若 `info.isWorkspaceRemote` 或 `info.isHosted` 为真，跳过新窗口，直接走第 4 条（窗口不在用户屏幕上，不能声称已打开）。
+3. Windows 上在目标 `cwd` 打开一个新终端窗口运行 `claude --resume <id>`：用 `$.process.run` 执行
+   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <pluginRoot>/hooks/open-window.ps1 <cwd> <id>`，argv 数组传递、不经过 shell。脚本用 `Get-Command claude` 解析可执行文件，`Start-Process -PassThru` 启动后等待 1.5 秒；子进程已经退出则返回非零（快速失败，例如会话不存在或 CLI 无法启动）。其他平台不猜测终端模拟器，直接走第 4 条（README 说明）。
+4. 成功（脚本退出码 0）→ `$.ui.toast("已在新窗口启动")`。
+5. 启动失败 → 用 `$.ui.copy({ text, surface })` 把命令复制到用户按下的 surface（Windows：`Set-Location -LiteralPath '<cwd>'; claude --resume <id>`；其他平台：`cd '<cwd>' && claude --resume <id>`）。`isCopied` 为真 → toast「无法打开新窗口，命令已复制」；为假 → `copy-failed`，`$.ui.log(command)` 并 toast「无法复制，请手动运行：<command>」，不声称已复制。
 
 **不**跨项目调用 `/resume`，避免在 transcript 里留下 “Session ... not found”。详情区提示这一行按 Enter 会走哪条路（「Enter 原地切换」/「Enter 新窗口打开」）。
 

@@ -34,7 +34,7 @@ claude plugin install session-history@bhr-mods
 
 - 只列本机 `~/.claude/projects` 下的本地会话；云会话、远程机器上的会话不在列表里。
 - Claude Code 的斜杠命令 `/resume <id>` 只在**当前项目目录**内有效，所以跨项目会话不能原地切换，只能在新窗口打开。
-- 新窗口依赖 Windows 的 `powershell.exe` 和 PATH 上的 `claude`；启动失败时会把 `Set-Location -LiteralPath '<目录>'; claude --resume <id>` 复制到剪贴板。非 Windows 平台直接走剪贴板降级。
+- 新窗口依赖 Windows 的 `powershell.exe` 和 PATH 上的 `claude`；脚本启动后会等 1.5 秒确认进程没有立刻退出。启动失败、或终端连的是远程会话时，会把 `Set-Location -LiteralPath '<目录>'; claude --resume <id>` 复制到剪贴板；复制也失败时直接显示完整命令并提供调试日志，不会假称已复制。非 Windows 平台直接走剪贴板降级。
 - 目标 Claude Code 2.1.332+；插件使用的 mods / function hooks API 仍是早期访问，升级后可能需要适配。
 - 目录扫描结果缓存在插件自己的 `$.store` 中，按文件大小和修改时间失效。
 

@@ -1,3 +1,4 @@
+import type { RenderSurface, UiCopyResult } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import {
@@ -13,6 +14,7 @@ function fakeHost(config: {
     argv: readonly string[],
     init?: { cwd?: string; timeoutMs?: number },
   ) => Promise<{ exitCode: number }>
+  copyResult?: UiCopyResult
 }) {
   const commandCalls: { command: string; args?: string }[] = []
   const processCalls: {
@@ -20,6 +22,7 @@ function fakeHost(config: {
     init?: { cwd?: string; timeoutMs?: number }
   }[] = []
   const copies: string[] = []
+  const copyInputs: { text: string; surface?: RenderSurface }[] = []
   let sleeps = 0
 
   const host: ActivateHost = {
@@ -42,8 +45,9 @@ function fakeHost(config: {
     },
     ui: {
       copy: async input => {
+        copyInputs.push(input)
         copies.push(input.text)
-        return { isCopied: true }
+        return config.copyResult ?? { isCopied: true }
       },
     },
     clock: {
@@ -53,7 +57,14 @@ function fakeHost(config: {
     },
   }
 
-  return { host, commandCalls, processCalls, copies, sleeps: () => sleeps }
+  return {
+    host,
+    commandCalls,
+    processCalls,
+    copies,
+    copyInputs,
+    sleeps: () => sleeps,
+  }
 }
 
 const target = {
@@ -66,6 +77,7 @@ const options = {
   currentTranscriptPath: 'D:\\work\\p\\cur.jsonl',
   platform: 'windows',
   pluginRoot: 'D:\\plugin',
+  canOpenWindow: true,
 }
 
 test('the current session is a no-op', async () => {
@@ -141,6 +153,51 @@ test('a rejected resume still falls back to a window', async () => {
   expect(result).toBe('opened-window')
   expect(f.commandCalls).toHaveLength(1)
   expect(f.processCalls).toHaveLength(1)
+})
+
+test('a remote session skips the new window and copies', async () => {
+  const f = fakeHost({ nextId: () => 'current' })
+  const other = {
+    id: 'target',
+    path: 'C:\\other\\p\\target.jsonl',
+    cwd: 'C:\\other',
+  }
+
+  const result = await activateSession(f.host, other, {
+    ...options,
+    canOpenWindow: false,
+  })
+
+  expect(result).toBe('copied')
+  expect(f.processCalls).toEqual([])
+  expect(f.copies).toHaveLength(1)
+})
+
+test('a failed clipboard copy is not reported as copied', async () => {
+  const f = fakeHost({
+    nextId: () => 'current',
+    processRun: async () => ({ exitCode: 1 }),
+    copyResult: { isCopied: false, reason: 'no-clipboard' },
+  })
+
+  const result = await activateSession(f.host, target, options)
+
+  expect(result).toBe('copy-failed')
+})
+
+test('the copy targets the surface the person pressed', async () => {
+  const f = fakeHost({
+    nextId: () => 'current',
+    processRun: async () => ({ exitCode: 1 }),
+  })
+
+  await activateSession(f.host, target, {
+    ...options,
+    surface: 'terminal',
+  })
+
+  expect(f.copyInputs).toHaveLength(1)
+  expect(f.copyInputs[0]?.surface).toBe('terminal')
 })
 
 test('resumeCommand quotes the directory', () => {

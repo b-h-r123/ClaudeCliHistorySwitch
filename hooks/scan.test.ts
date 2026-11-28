@@ -1,4 +1,4 @@
-import type { Engine } from 'claude-code'
+import type { EngineInterface } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
 import { scanSessions } from './scan'
@@ -127,7 +127,7 @@ function fakeHost(
     },
   }
 
-  return { host: host as unknown as Engine, reads, store }
+  return { host: host as unknown as EngineInterface, reads, store }
 }
 
 test('scanSessions reads head/tail, sorts, and counts projects', async () => {
