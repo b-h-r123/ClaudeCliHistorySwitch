@@ -1,6 +1,13 @@
 {
   "name": "session-history",
   "version": "0.1.0",
-  "description": "跨项目浏览并恢复 Claude Code 会话（/history）",
+  "description": "Browse and resume Claude Code sessions across all local projects (/history)",
+  "author": {
+    "name": "b-h-r123",
+    "url": "https://github.com/b-h-r123"
+  },
+  "homepage": "https://github.com/b-h-r123/ClaudeCliHistorySwitch",
+  "repository": "https://github.com/b-h-r123/ClaudeCliHistorySwitch",
+  "license": "MIT",
   "types": "./types/index.d.ts"
 }

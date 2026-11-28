@@ -1,5 +1,8 @@
 {
   "name": "bhr-mods",
-  "owner": { "name": "bhr" },
+  "owner": {
+    "name": "b-h-r123",
+    "url": "https://github.com/b-h-r123"
+  },
   "plugins": [{ "name": "session-history", "source": "./" }]
 }

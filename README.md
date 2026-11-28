@@ -1,43 +1,111 @@
-# session-history
+# Session History for Claude Code
 
-给 Claude Code 用的 `/history` 插件：跨本机**所有项目**浏览会话历史，用上下键选择，同项目会话在当前窗口切换，其他项目会话在新终端窗口打开。
+A Claude Code plugin that adds `/history`: browse every local session across **all projects** in one keyboard-driven pane, and jump back into any of them.
 
-## 使用
+It exists because the built-in `/resume` only lists sessions for the current workspace and shows very little context. The plugin package is named `session-history`; the repository is `ClaudeCliHistorySwitch`.
 
-- `/history` 打开「会话历史」面板。
-- `↑` / `↓` 在会话之间移动；列表会自动滚动。
-- `Enter`：同项目会话 → 当前窗口原地切换；其他项目会话 → 在新终端窗口运行 `claude --resume <id>`。
-- `f` 聚焦筛选框，输入标题 / 项目路径 / 会话 ID 的关键字；`Enter` 回到第一行。
-- `a` 显示或隐藏只有命令、没有真实提问的会话。
-- `r` 重新扫描；`Esc` 关闭面板。
+## Features
 
-列表按最后活动时间倒序，显示时间、项目、标题；底部显示选中会话的完整路径、ID、最后一条提问，以及按 Enter 会走哪条路。
+- **One pane, every project** — aggregates `~/.claude/projects/**/*.jsonl`.
+- **Keyboard-first** — `↑`/`↓` move between sessions, `Enter` resumes, `Esc` closes. The list scrolls with the selection.
+- **Useful rows** — relative time, project, and the first prompt; a detail area shows the full path, session ID, and last prompt.
+- **Filter as you type** — matches title, absolute project path, and session ID; space-separated terms are ANDed.
+- **Less noise** — sessions that only ran slash commands are hidden by default; press `a` to show them.
+- **Resume the right way** — same-project sessions resume in place; sessions from another project open in a new terminal window, keeping your current session untouched.
+- **Fast rescans** — metadata is cached in the plugin's own `$.store`, invalidated by file size and mtime.
+- **Local-only** — no network, no model calls, no uploads.
 
-## 安装
+## Requirements
 
-开发时只对当前会话生效：
+- Claude Code **2.1.332 or newer**. The plugin uses the function-hooks / mods API, which is marked early access and may change between releases.
+- **Windows** for the "open in a new terminal window" path (PowerShell 5.1+ and `claude` on `PATH`). On other platforms the plugin copies a resume command to the clipboard instead.
+- The `/resume <session-id>` slash command is scoped to the current project directory. That is why sessions from another project open in a separate window rather than switching in place.
 
-```bash
-claude --plugin-dir "D:\ClaudeCodeHistory"
+## Install
+
+From Claude Code (recommended):
+
+```text
+/plugin install session-history --marketplace b-h-r123/ClaudeCliHistorySwitch
 ```
 
-日常使用（会写入插件配置，执行前请确认）：
+Answer yes when asked to add the marketplace, then choose the user scope.
+
+Shell equivalent:
 
 ```bash
-claude plugin marketplace add "D:\ClaudeCodeHistory"
-claude plugin install session-history@bhr-mods
+claude plugin install session-history --marketplace b-h-r123/ClaudeCliHistorySwitch
 ```
 
-安装后改代码，用 `/reload-plugins` 重新加载。
+Local development, loading a checkout directly:
 
-## 限制
+```bash
+claude --plugin-dir "<path-to-this-repo>"
+```
 
-- 只列本机 `~/.claude/projects` 下的本地会话；云会话、远程机器上的会话不在列表里。
-- Claude Code 的斜杠命令 `/resume <id>` 只在**当前项目目录**内有效，所以跨项目会话不能原地切换，只能在新窗口打开。
-- 新窗口依赖 Windows 的 `powershell.exe` 和 PATH 上的 `claude`；脚本启动后会等 1.5 秒确认进程没有立刻退出。启动失败、或终端连的是远程会话时，会把 `Set-Location -LiteralPath '<目录>'; claude --resume <id>` 复制到剪贴板；复制也失败时直接显示完整命令并提供调试日志，不会假称已复制。非 Windows 平台直接走剪贴板降级。
-- 目标 Claude Code 2.1.332+；插件使用的 mods / function hooks API 仍是早期访问，升级后可能需要适配。
-- 目录扫描结果缓存在插件自己的 `$.store` 中，按文件大小和修改时间失效。
+## Usage
 
-## 隐私
+Run `/history` in any Claude Code session.
 
-只读取本机的 `~/.claude/projects/**/*.jsonl` 和 `~/.claude/history.jsonl`；不联网，不把会话内容发送给模型或任何外部服务。
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` | Move the selection (the pane scrolls to it) |
+| `Enter` | Resume the selected session |
+| `f` | Focus the filter box |
+| `a` | Show/hide command-only sessions |
+| `r` | Rescan |
+| `Esc` | Close the pane |
+
+**What `Enter` does**
+
+- **Same project** as the current session: closes the pane and runs the built-in `/resume <full-id>` in place.
+- **Another project**: opens a new terminal window running `claude --resume <id>` in that project's directory. Your current session stays as it is.
+- If the new window cannot start, the resume command is copied to your clipboard. If copying also fails, the command is shown in a toast and written to the debug log — the plugin never claims a success it did not verify.
+
+The first `/history` of a session starts with an empty filter. Running `/history` again while the pane is open only refreshes it, keeping your filter and focus.
+
+## How it works
+
+- Scans `~/.claude/projects/<project>/<session>.jsonl` (up to 64 KiB from the head and 32 KiB from the tail of each file) and reads `~/.claude/history.jsonl` for title fallbacks.
+- Builds a list with time, project, title, and last prompt, then caches metadata in the plugin's `$.store` keyed by file size and mtime.
+- Draws a focused pane of buttons and an input. The engine moves focus with the arrow keys and scrolls the focused row into view.
+- Never sends transcript data anywhere.
+
+## Limitations
+
+- **Local sessions only.** Cloud sessions and sessions on a remote machine are not listed.
+- **Cross-project resume needs a new terminal window.** In-place switching is only possible inside the current project directory.
+- **New-window launch is Windows-only.** Other platforms copy the command.
+- No delete, rename, export, or full-transcript preview.
+- The mods API is early access; a Claude Code update may require changes.
+
+## Development
+
+```bash
+claude plugin test "<path-to-this-repo>"
+claude plugin validate "<path-to-this-repo>"
+```
+
+Layout:
+
+- `hooks/sessions.ts` — pure parsing, filtering, formatting
+- `hooks/scan.ts` — filesystem scan and cache
+- `hooks/view.ts` — pane view model
+- `hooks/activate.ts` — resume, new window, clipboard fallback
+- `hooks/register.tsx` — command, state, pane rendering, focus
+- `hooks/open-window.ps1` — Windows launcher
+
+## Privacy
+
+Reads only `~/.claude/projects/**/*.jsonl` and `~/.claude/history.jsonl` on the local machine. No network access. Nothing is sent to a model or any external service.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+## 中文快速开始
+
+- 安装：`/plugin install session-history --marketplace b-h-r123/ClaudeCliHistorySwitch`
+- 使用：`/history`；`↑`/`↓` 选择，`Enter` 恢复，`f` 筛选，`a` 显示/隐藏空会话，`r` 刷新，`Esc` 关闭。
+- 同项目会话原地切换；其他项目会话在 Windows 新终端窗口打开，当前会话保持不变。
+- 只读本机会话文件，不联网。
