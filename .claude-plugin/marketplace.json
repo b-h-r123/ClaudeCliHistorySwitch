@@ -1,5 +1,6 @@
 {
   "name": "bhr-mods",
+  "description": "Plugins by b-h-r123 — session history for Claude Code.",
   "owner": {
     "name": "b-h-r123",
     "url": "https://github.com/b-h-r123"
