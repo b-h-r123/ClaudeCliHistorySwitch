@@ -13,6 +13,7 @@
 
 - 插件（mods / function hooks）API 可以在终端里打开一个可聚焦的 pane，里面可以用 `Button`、`Input`、`Select`；聚焦的 pane 里 **Tab / 上下键会在按钮之间移动**，Enter 触发按钮，Esc 关闭。
 - 内置斜杠命令 `/resume <完整会话 ID>` 会**直接切换到该会话**，不打开选择器（源码已核对：`/resume` 的 `argumentHint` 是 `[session ID or search term]`，完整 ID 命中时直接 resume）。
+- 内置的 `/resume` **选择器**对跨目录的会话会拒绝原地切换，只打印并复制 `cd <目录> && claude --resume <id>`；带完整 ID 的直接路径绕过了这个检查，`SessionController.resume` 里也没有目录校验。跨项目能否原地切换需实测（见 §6.6），插件运行时校验，失败则降级。
 - 插件里没有 `$.session.resume` / `$.session.switch`。文档化的路线是 `$.command.run({ command: "resume", args: "<完整 ID>" })`：它像用户亲手输入一样排队执行，最终在原进程内替换 transcript。
 - 会话文件在 `~/.claude/projects/<编码后的项目目录>/<session-id>.jsonl`。项目目录里的 `.session_cache.json` **已过时**（本机只有 6–7 月的旧条目，当前会话一条都没有），不能作为数据源。
 - mods API 标记为 early access，可能随版本变化。
@@ -42,6 +43,7 @@
 - `$.fs.read` 单次最多 4 MiB，所以大文件按头/尾分块读取，不整文件读。
 - `$.command.run` 在会话空闲时排队执行；不能在 `session.start` 或 `command.run` 钩子里同步等它。
 - 终端 pane 的绘制宽度用 `e.props.bodyColumns`，不要假设终端宽度。
+- 已核对 2.1.332 源码：聚焦 pane 的上下键调用的是焦点环移动（`pane:scrollUp/scrollDown`），不是滚动正文；内容超出时面板会把焦点元素滚进视野。按钮列表不需要自己做窗口化或分页。
 - 恢复依赖内置 `/resume` 支持完整 ID；不支持的版本会降级（见 §7）。
 
 ## 4. 方案对比
@@ -87,8 +89,11 @@ README.md                         # 安装与使用
 - `$.fs.stat` 拿 `size`、`mtimeMs`。
 - 读头部 `min(64 KiB, size)`：取第一个 `cwd`；取第一条真实用户文本；跳过 `isMeta`、`isSidechain`、以 `<local-command-` / `<command-` 开头的行；支持 content 为字符串或 text block 数组。
 - 若有 `type:"summary"` 记录，优先作为标题。
-- 读尾部 `min(32 KiB, size)`：取最后一条带 `timestamp` 的合法 JSON 行作为 `lastActivity`；取不到时用 `mtimeMs`。
-- 若头部没有真实提问，读 `~/.claude/history.jsonl`（一次性，最多 4 MiB）建立 `sessionId -> 第一条 display` 映射作为标题回退；仍没有则记为「空会话」。
+- 读尾部 `min(32 KiB, size)`：取最后一条带 `timestamp` 的合法 JSON 行作为 `lastActivity`（取不到时用 `mtimeMs`）；同时反向找最后一条真实用户提问作为 `lastUser`（可能找不到）。
+- 读 `~/.claude/history.jsonl`（一次性，最多 4 MiB）建立每个会话的提问索引：第一条非斜杠命令的 `display`、最后一条非斜杠命令的 `display`、第一条任意 `display`。
+- 标题：JSONL 头部的第一条真实提问 → history 的第一条非命令提问 → 「（空会话）」。命令会话的标题用第一条命令，但标记为命令会话并在列表中 dim。
+- `lastUser`：JSONL 尾部找到的最后一条真实提问 → history 的最后一条非命令提问 → 空字符串（详情区显示「—」）。
+- `isCommandOnly = JSONL 头部没有真实提问 且 history 索引里没有非命令提问`。
 - 会话条目：
 
 ```ts
@@ -99,6 +104,7 @@ type SessionEntry = {
   project: string        // cwd 的最后一段
   title: string
   isCommandOnly: boolean // 没有真实用户提问
+  lastUser: string       // 最后一条真实提问摘要（尾部解析或 history.jsonl 回退）
   lastActivity: number   // ms
   mtimeMs: number
   sizeBytes: number
@@ -117,17 +123,18 @@ type SessionEntry = {
 自上而下：
 
 1. 标题行：`共 N 个会话 · M 个项目`（N 为筛选后的数量）。
-2. 筛选输入框：`key="filter"`，`autoFocus`，placeholder「输入关键字筛选（标题 / 项目 / ID）」，`onInput` 更新筛选状态。
-3. 会话列表：每行一个 `Button`（`plain`，`key="s:<session-id>"`），子元素为字符串和 `Text`：
+2. 筛选输入框：`key="filter"`，**不** `autoFocus`；placeholder「输入关键字筛选（标题 / 项目 / ID）」，`onInput` 更新筛选状态；`onSubmit`（Enter）把焦点移到第一行会话，不恢复。
+3. 会话列表：第一行带 `autoFocus`。每行一个 `Button`（`plain`，`key="s:<session-id>"`），子元素为字符串和 `Text`：
    - `MM-DD HH:mm`，dim；
    - 项目名；
    - 标题（按 `bodyColumns` 截断）；
    - 当前会话加 `●`，命令会话 dim。
-4. 详情区：跟随焦点，固定 3 行——完整 `cwd`、`id`、最后一条提问摘要（来自尾部解析）。
-5. 底部操作行：`[筛选 f]`、`[显示/隐藏空会话 a]`、`[刷新 r]`，热键在 pane 持有键盘时生效（焦点在输入框时字母会输入到筛选框）。
+   上下键由引擎在按钮间移动焦点并自动滚动到可见位置，末尾回绕；不需要分页或自己窗口化。
+4. 详情区：跟随焦点，固定 3 行——完整 `cwd`、`id`、`lastUser` 摘要；`lastUser` 为空显示「—」。
+5. 底部操作行：`[筛选 f]`、`[显示/隐藏空会话 a]`、`[刷新 r]`。热键只在焦点不在筛选框时生效（handler 先检查 `focusedKey === "filter"` 并直接返回，避免边打字边触发）。
 6. 快捷键提示：`↑↓ 选择 · Enter 恢复 · Esc 关闭`。
 
-焦点跟踪：监听 `ui.focus` 事件，把 `e.element`（`s:<id>`）写入状态；详情区据此更新。焦点落在输入框或操作按钮时，详情区保留上一个会话。
+焦点跟踪：监听 `ui.focus` 事件，把 `e.element` 写入状态；`s:<id>` 更新详情，`filter` / 操作按钮保留上一个会话。筛选改变后若当前焦点所在行消失，把焦点移到第一行。
 
 ### 6.5 筛选、排序、空会话
 
@@ -141,11 +148,13 @@ type SessionEntry = {
 按下某会话行时：
 
 1. 若选中的是当前会话：直接关闭面板，`$.ui.toast("已经是当前会话")`。
-2. 否则先 `await $.ui.close({ id: "history" })`，再
-   `await $.command.run({ command: "resume", args: session.id })`。
-3. 再尝试 `$.ui.toast` 报告成功不是必需的；失败时（例如终端连的是远程会话，内置 `/resume` 会拒绝）捕获错误，`$.ui.toast("无法切换：" + 原因)`。
+2. 否则先 `await $.ui.close({ id: "history" })`，再提交
+   `$.command.run({ command: "resume", args: session.id })`。
+3. 命令提交后轮询校验：最多 3 秒内每 300 ms 读一次 `$.session.id()`，变成目标 ID 即视为切换成功。成功时插件通常已经随会话切换重载，等待链自然结束。
+4. 出现以下任一情况即认为无法原地切换：命令报错；命令输出里出现 `different directory`；3 秒后会话 ID 仍未变。此时把 `cd "<cwd>" && claude --resume <id>` 复制到剪贴板（`$.ui.copy`），并用 toast 提示「无法原地切换，恢复命令已复制」。
+5. 终端处于远程模式时内置 `/resume` 会拒绝；按第 4 条降级。
 
-注意：`$.command.run` 会等到会话空闲；此时不应再有任何等待它完成的钩子。
+注意：`$.command.run` 会等到会话空闲；此时不应再有任何等待它完成的钩子。校验用的定时器在插件重载时会停止，因此成功切换不会误报失败。
 
 ### 6.7 刷新
 
@@ -169,8 +178,9 @@ type SessionEntry = {
 
 - 单元测试（`hooks/sessions.test.ts`）：
   - 头部解析：字符串/数组 content、`isMeta`、`isSidechain`、本地命令过滤、`cwd` 提取、`summary` 优先。
-  - 尾部解析：最后时间戳、被截断的首行、非法 JSON 跳过。
-  - 标题回退：history.jsonl 映射、空会话。
+  - 尾部解析：最后时间戳、最后一条真实提问、被截断的首行、非法 JSON 跳过。
+  - 标题回退：history.jsonl 的第一条非命令提问、命令会话、空会话。
+  - `lastUser` 回退：尾部没有时用 history 的最后一条非命令提问，再没有为空。
   - 筛选：多词 AND、大小写、项目路径、ID。
   - 排序与「当前会话」标记。
 - 组件测试：通过 `ui.mount` 挂载 Pane，断言行数、空状态、筛选后重绘、按钮 key。
@@ -189,7 +199,8 @@ type SessionEntry = {
 
 ## 9. 留给实现者的决定
 
-- 每行截断的具体列宽算法；窄终端下隐藏哪些字段。
+- 每行截断的具体列宽算法（含中文双宽字符）；窄终端下隐藏哪些字段。
 - `rows` 的最终取值与详情区高度分配。
 - 缓存结构是否需要版本迁移；极端会话数下的绘制性能。
 - 组件测试能覆盖到什么程度（若测试工具无法 mock `$.fs`，则以纯函数测试 + 手工验收为主）。
+- 跨项目原地切换的实测结果（§6.6）；若失败，兜底文案和是否额外提供「新窗口打开」的热键。
