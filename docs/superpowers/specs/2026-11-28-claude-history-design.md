@@ -1,7 +1,7 @@
 # 设计：跨工作区的 Claude Code 会话历史插件（`/history`）
 
 日期：2026-11-28
-状态：待批准（设计文档，尚未开始写产品代码）
+状态：已批准（2026-11-28）。跨项目恢复按实测结果改为「新终端窗口打开」，见 §6.6。
 
 ## 1. 目的与背景
 
@@ -13,8 +13,9 @@
 
 - 插件（mods / function hooks）API 可以在终端里打开一个可聚焦的 pane，里面可以用 `Button`、`Input`、`Select`；聚焦的 pane 里 **Tab / 上下键会在按钮之间移动**，Enter 触发按钮，Esc 关闭。
 - 内置斜杠命令 `/resume <完整会话 ID>` 会**直接切换到该会话**，不打开选择器（源码已核对：`/resume` 的 `argumentHint` 是 `[session ID or search term]`，完整 ID 命中时直接 resume）。
-- 内置的 `/resume` **选择器**对跨目录的会话会拒绝原地切换，只打印并复制 `cd <目录> && claude --resume <id>`；带完整 ID 的直接路径绕过了这个检查，`SessionController.resume` 里也没有目录校验。跨项目能否原地切换需实测（见 §6.6），插件运行时校验，失败则降级。
-- 插件里没有 `$.session.resume` / `$.session.switch`。文档化的路线是 `$.command.run({ command: "resume", args: "<完整 ID>" })`：它像用户亲手输入一样排队执行，最终在原进程内替换 transcript。
+- 插件里没有 `$.session.resume` / `$.session.switch`。文档化的路线是 `$.command.run({ command: "resume", args: "<完整 ID>" })`：它像用户亲手输入一样排队执行，最终在原进程内替换 transcript。但**只对当前项目目录内的会话有效**（见下条实测）。
+- 实测（2026-11-28）：在 `C:\Users\Bhr` 的交互会话里输入 `/resume 326df0da-5eb9-405f-8bbb-3cd321dbc947`（来自 `D:\dotNet开发作业`），提示会话不存在；同一个 ID 在外部 PowerShell 用 `claude --resume 326df0da-5eb9-405f-8bbb-3cd321dbc947` 可以直接进入。结论：**斜杠命令的会话查找按当前项目目录范围**，跨项目不能原地切换。
+- 因此：同项目会话在原窗口切换；其他项目会话在新终端窗口里用 `claude --resume <id>` 打开。
 - 会话文件在 `~/.claude/projects/<编码后的项目目录>/<session-id>.jsonl`。项目目录里的 `.session_cache.json` **已过时**（本机只有 6–7 月的旧条目，当前会话一条都没有），不能作为数据源。
 - mods API 标记为 early access，可能随版本变化。
 
@@ -25,7 +26,7 @@
 - 任意会话里输入 `/history`，打开一个面板，列出本机全部本地会话（跨所有项目）。
 - 列表按最后活动时间倒序；每行显示：时间、项目、标题（首条真实提问）。
 - 上下键移动焦点；焦点所在会话显示一小块详情（完整路径、会话 ID、最后提问）。
-- Enter：关闭面板，调用内置 `/resume <完整 ID>`，在当前窗口切换到该会话。
+- Enter：同项目会话在当前窗口原地切换；其他项目会话在新终端窗口打开。
 - 支持输入关键字筛选（标题 / 项目路径 / 会话 ID）。
 - 仅命令、没有真实提问的会话默认隐藏，可一键显示。
 - 会话数据按文件 mtime + 大小缓存，避免每次全量解析。
@@ -130,7 +131,7 @@ type SessionEntry = {
    - 标题（按 `bodyColumns` 截断）；
    - 当前会话加 `●`，命令会话 dim。
    上下键由引擎在按钮间移动焦点并自动滚动到可见位置，末尾回绕；不需要分页或自己窗口化。
-4. 详情区：跟随焦点，固定 3 行——完整 `cwd`、`id`、`lastUser` 摘要；`lastUser` 为空显示「—」。
+4. 详情区：跟随焦点，固定 4 行——完整 `cwd`、`id`、`lastUser` 摘要（为空显示「—」）、Enter 行为提示（同项目「Enter 原地切换」/ 跨项目「Enter 新窗口打开」）。
 5. 底部操作行：`[筛选 f]`、`[显示/隐藏空会话 a]`、`[刷新 r]`。热键只在焦点不在筛选框时生效（handler 先检查 `focusedKey === "filter"` 并直接返回，避免边打字边触发）。
 6. 快捷键提示：`↑↓ 选择 · Enter 恢复 · Esc 关闭`。
 
@@ -143,16 +144,29 @@ type SessionEntry = {
 - 空会话：`isCommandOnly` 默认不显示；`a` 切换，偏好存入 `$.store`（记住下次）。
 - 每次 `/history` 打开时筛选条件重置为空，保证可预测。
 
-### 6.6 恢复会话
+### 6.6 选择会话后的行为
 
-按下某会话行时：
+先判断目标会话是否属于当前项目：比较目标 JSONL 的父目录与 `$.session.info().transcriptPath` 的父目录（同一个 `<编码项目>` 目录才算同项目）。`transcriptPath` 为空时一律按跨项目处理。
 
-1. 若选中的是当前会话：直接关闭面板，`$.ui.toast("已经是当前会话")`。
-2. 否则先 `await $.ui.close({ id: "history" })`，再提交
-   `$.command.run({ command: "resume", args: session.id })`。
-3. 命令提交后轮询校验：最多 3 秒内每 300 ms 读一次 `$.session.id()`，变成目标 ID 即视为切换成功。成功时插件通常已经随会话切换重载，等待链自然结束。
-4. 出现以下任一情况即认为无法原地切换：命令报错；命令输出里出现 `different directory`；3 秒后会话 ID 仍未变。此时把 `cd "<cwd>" && claude --resume <id>` 复制到剪贴板（`$.ui.copy`），并用 toast 提示「无法原地切换，恢复命令已复制」。
-5. 终端处于远程模式时内置 `/resume` 会拒绝；按第 4 条降级。
+**当前项目内**
+
+1. 若选中的是当前会话：关闭面板，`$.ui.toast("已经是当前会话")`。
+2. 否则关闭面板，提交 `$.command.run({ command: "resume", args: session.id })`。
+3. 最多 3 秒内每 300 ms 读一次 `$.session.id()`，变成目标 ID 即成功。成功时插件通常已经随会话切换重载，等待链自然结束。
+4. 命令报错或 3 秒后 ID 未变 → 转「其他项目」的新窗口路径。
+
+**其他项目**
+
+1. 关闭面板。
+2. 在目标 `cwd` 打开一个新的终端窗口运行 `claude --resume <id>`：
+   - Windows：用 `$.process.run` 执行
+     `powershell.exe -NoProfile -Command "Start-Process -FilePath 'claude' -ArgumentList '--resume','<id>' -WorkingDirectory '<cwd>'"`；
+     argv 数组传递，不经过 shell；`cwd` 中的单引号按 PowerShell 规则转义。
+   - 其他平台：不猜测终端模拟器，直接走第 4 条（README 说明）。
+3. 成功 → `$.ui.toast("已在新窗口打开")`。
+4. 启动失败 → 把 `cd "<cwd>" && claude --resume <id>` 复制到剪贴板，toast「无法打开新窗口，恢复命令已复制」。
+
+**不**跨项目调用 `/resume`，避免在 transcript 里留下 “Session ... not found”。详情区提示这一行按 Enter 会走哪条路（「Enter 原地切换」/「Enter 新窗口打开」）。
 
 注意：`$.command.run` 会等到会话空闲；此时不应再有任何等待它完成的钩子。校验用的定时器在插件重载时会停止，因此成功切换不会误报失败。
 
@@ -183,6 +197,7 @@ type SessionEntry = {
   - `lastUser` 回退：尾部没有时用 history 的最后一条非命令提问，再没有为空。
   - 筛选：多词 AND、大小写、项目路径、ID。
   - 排序与「当前会话」标记。
+  - 同项目判断：目标与当前 transcript 的父目录相同才算同项目；`transcriptPath` 为空时算跨项目。
 - 组件测试：通过 `ui.mount` 挂载 Pane，断言行数、空状态、筛选后重绘、按钮 key。
 - `claude plugin test <folder>` 与 `claude plugin validate <folder>` 必须通过。
 - 手工验收：`claude --plugin-dir D:\ClaudeCodeHistory` 启动，跑 `/history`，上下键、筛选、Enter 恢复、Esc 关闭。
@@ -203,4 +218,4 @@ type SessionEntry = {
 - `rows` 的最终取值与详情区高度分配。
 - 缓存结构是否需要版本迁移；极端会话数下的绘制性能。
 - 组件测试能覆盖到什么程度（若测试工具无法 mock `$.fs`，则以纯函数测试 + 手工验收为主）。
-- 跨项目原地切换的实测结果（§6.6）；若失败，兜底文案和是否额外提供「新窗口打开」的热键。
+- Windows 上新窗口命令的实测（`Start-Process` 是否真的开新窗口、子进程能否找到 `claude`）；失败时的兜底文案。
