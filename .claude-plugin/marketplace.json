@@ -1,0 +1,5 @@
+{
+  "name": "bhr-mods",
+  "owner": { "name": "bhr" },
+  "plugins": [{ "name": "session-history", "source": "./" }]
+}

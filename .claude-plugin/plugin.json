@@ -1,0 +1,6 @@
+{
+  "name": "session-history",
+  "version": "0.1.0",
+  "description": "跨项目浏览并恢复 Claude Code 会话（/history）",
+  "types": "./types/index.d.ts"
+}
