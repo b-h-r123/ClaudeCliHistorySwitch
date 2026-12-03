@@ -5,12 +5,13 @@ import {
   type EngineInterface,
   type Register,
   type RenderSurface,
+  type UiPane,
 } from 'claude-code'
 
 import type { ScanStatus, SessionContext, SessionEntry } from '../types'
 import { activateSession, resumeCommand } from './activate'
 import { scanSessions, type ScanOptions, type ScanResult } from './scan'
-import { truncateCells } from './sessions'
+import { truncateCells, visibleSessions } from './sessions'
 import { buildPaneView, formatHeadlessSummary, type PaneView } from './view'
 
 const PANE_ID = 'history'
@@ -135,6 +136,31 @@ export async function resetFilterForOpen(
   await update($, filterAtom, () => '')
 }
 
+async function focusVisibleRow(
+  $: EngineInterface,
+  entries: readonly SessionEntry[],
+  preferredId: string,
+): Promise<void> {
+  const [filter, showAll] = await Promise.all([
+    read($, filterAtom),
+    read($, isShowingAllAtom),
+  ])
+  const visible = visibleSessions(entries, {
+    query: filter,
+    showCommandOnly: showAll,
+  })
+  const target = visible.find(entry => entry.id === preferredId) ?? visible[0]
+
+  try {
+    await $.ui.focus({
+      requestId: PANE_ID,
+      key: target === undefined ? 'filter' : `s:${target.id}`,
+    })
+  } catch {
+    // Focus is a request; the pane's own hint covers a refusal.
+  }
+}
+
 async function pick(
   $: EngineInterface,
   entry: SessionEntry,
@@ -188,9 +214,27 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: PANE_ID }, async $ => {
-    const panes = await $.ui.panes()
-    const isOpen = panes.some(pane => pane.id === PANE_ID)
-    await resetFilterForOpen($, isOpen)
+    let existing: UiPane | undefined
+    try {
+      existing = (await $.ui.panes()).find(pane => pane.id === PANE_ID)
+    } catch {
+      existing = undefined
+    }
+
+    const wasOpen = existing !== undefined
+    const wasFocused = existing?.isFocused === true
+
+    // An open pane that lost the keyboard cannot be focused in place; close
+    // and reopen so the surface can grant the keyboard again.
+    if (wasOpen && !wasFocused) {
+      try {
+        await $.ui.close({ id: PANE_ID })
+      } catch {
+        // The open below is the real attempt.
+      }
+    }
+
+    await resetFilterForOpen($, wasOpen)
 
     const result = await refresh($)
     const surfaces = await $.session.surfaces()
@@ -206,6 +250,7 @@ export const register: Register = on => {
       title: '会话历史',
       focus: true,
       closeOnEscape: true,
+      holdToasts: true,
       rows: 20,
     })
 
@@ -213,6 +258,11 @@ export const register: Register = on => {
       return {
         text: `${formatHeadlessSummary(result.entries, result.projectCount)}\n（面板未显示：${opened.reason}）`,
       }
+    }
+
+    if (!wasOpen || !wasFocused) {
+      const focusedId = await read($, focusedIdAtom)
+      await focusVisibleRow($, result.entries, focusedId)
     }
 
     return {}
@@ -256,6 +306,15 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" width={columns}>
         <Text>{truncateCells(view.header, columns)}</Text>
+
+        {e.props.isFocused === false && (
+          <Text dimColor>
+            {truncateCells(
+              '面板未聚焦：点击面板或按 Ctrl+X Tab，再用 ↑↓ 选择、Enter 恢复',
+              columns,
+            )}
+          </Text>
+        )}
 
         <Input
           key="filter"

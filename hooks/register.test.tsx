@@ -66,6 +66,22 @@ test('the pane renders a session row and its detail', async ($, on) => {
   expect(
     (await ui.find({ type: 'Text', text: /Enter 原地切换/ }))?.text,
   ).toContain('Enter 原地切换')
+  expect(await ui.find({ type: 'Text', text: /面板未聚焦/ })).toBeUndefined()
+
+  await ui.unmount()
+})
+
+test('the pane says when it does not hold the keyboard', async ($, on) => {
+  on('state.get', seed([ENTRY]))
+
+  const ui = await $.ui.mount({
+    ...PANE,
+    props: { ...PANE.props, isFocused: false },
+  })
+
+  expect(
+    (await ui.find({ type: 'Text', text: /面板未聚焦/ }))?.text,
+  ).toContain('面板未聚焦')
 
   await ui.unmount()
 })

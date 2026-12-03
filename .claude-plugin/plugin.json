@@ -1,6 +1,6 @@
 {
   "name": "session-history",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Browse and resume Claude Code sessions across all local projects (/history)",
   "author": {
     "name": "b-h-r123",

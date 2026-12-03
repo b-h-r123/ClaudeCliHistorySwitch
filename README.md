@@ -20,6 +20,7 @@ It exists because the built-in `/resume` only lists sessions for the current wor
 - Claude Code **2.1.332 or newer**. The plugin uses the function-hooks / mods API, which is marked early access and may change between releases.
 - **Windows** for the "open in a new terminal window" path (PowerShell 5.1+ and `claude` on `PATH`). On other platforms the plugin copies a resume command to the clipboard instead.
 - The `/resume <session-id>` slash command is scoped to the current project directory. That is why sessions from another project open in a separate window rather than switching in place.
+- Developed against Claude Code **2.1.332**. The mods API is early access; the pane detects whether it actually holds the keyboard and shows a hint instead of silently failing when it does not.
 
 ## Install
 
@@ -79,6 +80,27 @@ The first `/history` of a session starts with an empty filter. Running `/history
 - No delete, rename, export, or full-transcript preview.
 - The mods API is early access; a Claude Code update may require changes.
 
+## Troubleshooting
+
+**`↑`/`↓` do not move the selection**
+
+The pane can open without the keyboard. `focus` is a request: Claude Code refuses it while the prompt holds a draft or another pane/dialog has the keyboard. When that happens the pane shows a dim line saying it is not focused. Click the pane or press `Ctrl+X Tab` to give it the keyboard, then use `↑`/`↓` and `Enter`.
+
+Also note: `↑`/`↓` only move the selection; **`Enter` is what resumes the session**. If the pane is focused but shows nothing selectable, press `r` to rescan or clear the filter with `f`.
+
+**A session from another project does not switch in place**
+
+The built-in `/resume <id>` is scoped to the current project directory. Sessions from other projects open in a new terminal window instead. If the window cannot start, the plugin copies the resume command (or shows it when copying fails).
+
+**The new window flashes and closes**
+
+The launcher waits 1.5 s and treats an immediate exit as a failure; the plugin then falls back to the clipboard. Run with `claude --debug` and check the log if it keeps happening.
+
+## Changelog
+
+- **0.1.1** — keep arrow-key navigation working: open the pane in dialog mode (`holdToasts`), reopen an unfocused open pane so it can take the keyboard again, put the cursor on the last selected row, and show a visible hint when the pane did not get the keyboard.
+- **0.1.0** — first release.
+
 ## Development
 
 ```bash
@@ -106,6 +128,7 @@ MIT. See [LICENSE](LICENSE).
 ## 中文快速开始
 
 - 安装：`/plugin install session-history --marketplace b-h-r123/ClaudeCliHistorySwitch`
-- 使用：`/history`；`↑`/`↓` 选择，`Enter` 恢复，`f` 筛选，`a` 显示/隐藏空会话，`r` 刷新，`Esc` 关闭。
+- 使用：`/history`；`↑`/`↓` 移动选择，`Enter` 恢复，`f` 筛选，`a` 显示/隐藏空会话，`r` 刷新，`Esc` 关闭。
+- 上下键没反应时，面板可能没拿到键盘：点击面板或按 `Ctrl+X Tab`；面板未聚焦时会显示提示。
 - 同项目会话原地切换；其他项目会话在 Windows 新终端窗口打开，当前会话保持不变。
 - 只读本机会话文件，不联网。
