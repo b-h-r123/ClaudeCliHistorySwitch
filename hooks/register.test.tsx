@@ -55,17 +55,15 @@ function seed(
   })
 }
 
-test('the pane renders a session row and its detail', async ($, on) => {
+test('the pane renders a selectable session list', async ($, on) => {
   on('state.get', seed([ENTRY]))
 
   const ui = await $.ui.mount(PANE)
 
-  expect((await ui.find({ type: 'Text', text: /测试会话/ }))?.text).toContain(
-    '测试会话',
-  )
+  expect(await ui.find({ type: 'Select', key: 'list' })).toBeDefined()
   expect(
-    (await ui.find({ type: 'Text', text: /Enter 原地切换/ }))?.text,
-  ).toContain('Enter 原地切换')
+    (await ui.find({ type: 'Text', text: /共 1 个会话/ }))?.text,
+  ).toContain('共 1 个会话')
   expect(await ui.find({ type: 'Text', text: /面板未聚焦/ })).toBeUndefined()
 
   await ui.unmount()

@@ -8,7 +8,7 @@ It exists because the built-in `/resume` only lists sessions for the current wor
 
 - **One pane, every project** — aggregates `~/.claude/projects/**/*.jsonl`.
 - **Keyboard-first** — `↑`/`↓` move between sessions, `Enter` resumes, `Esc` closes. The list scrolls with the selection.
-- **Useful rows** — relative time, project, and the first prompt; a detail area shows the full path, session ID, and last prompt.
+- **Useful rows** — relative time, project, and the first prompt, in a native picker that handles lists longer than the pane.
 - **Filter as you type** — matches title, absolute project path, and session ID; space-separated terms are ANDed.
 - **Less noise** — sessions that only ran slash commands are hidden by default; press `a` to show them.
 - **Resume the right way** — same-project sessions resume in place; sessions from another project open in a new terminal window, keeping your current session untouched.
@@ -50,7 +50,7 @@ Run `/history` in any Claude Code session.
 
 | Key | Action |
 | --- | --- |
-| `↑` / `↓` | Move the selection (the pane scrolls to it) |
+| `↑` / `↓` | Move the selection in the picker (it scrolls internally) |
 | `Enter` | Resume the selected session |
 | `f` | Focus the filter box |
 | `a` | Show/hide command-only sessions |
@@ -69,7 +69,7 @@ The first `/history` of a session starts with an empty filter. Running `/history
 
 - Scans `~/.claude/projects/<project>/<session>.jsonl` (up to 64 KiB from the head and 32 KiB from the tail of each file) and reads `~/.claude/history.jsonl` for title fallbacks.
 - Builds a list with time, project, title, and last prompt, then caches metadata in the plugin's `$.store` keyed by file size and mtime.
-- Draws a focused pane of buttons and an input. The engine moves focus with the arrow keys and scrolls the focused row into view.
+- Draws a focused pane with a native `Select` picker and a filter input. The picker owns the arrow keys, so `↑`/`↓` move the selection even when there are more sessions than the pane can show; it scrolls internally.
 - Never sends transcript data anywhere.
 
 ## Limitations
@@ -86,7 +86,7 @@ The first `/history` of a session starts with an empty filter. Running `/history
 
 The pane can open without the keyboard. `focus` is a request: Claude Code refuses it while the prompt holds a draft or another pane/dialog has the keyboard. When that happens the pane shows a dim line saying it is not focused. Click the pane or press `Ctrl+X Tab` to give it the keyboard, then use `↑`/`↓` and `Enter`.
 
-Also note: `↑`/`↓` only move the selection; **`Enter` is what resumes the session**. If the pane is focused but shows nothing selectable, press `r` to rescan or clear the filter with `f`.
+Also note: `↑`/`↓` only move the selection; **`Enter` is what resumes the session**. If the pane is focused but shows nothing selectable, press `r` to rescan or clear the filter with `f`. A long list is fine: the picker scrolls internally, and `↑`/`↓` keep moving the selection.
 
 **A session from another project does not switch in place**
 
@@ -98,7 +98,8 @@ The launcher waits 1.5 s and treats an immediate exit as a failure; the plugin t
 
 ## Changelog
 
-- **0.1.1** — keep arrow-key navigation working: open the pane in dialog mode (`holdToasts`), reopen an unfocused open pane so it can take the keyboard again, put the cursor on the last selected row, and show a visible hint when the pane did not get the keyboard.
+- **0.1.2** — use a native `Select` picker instead of one button per row. Claude Code binds `↑`/`↓` to scrolling when a pane's content overflows; the picker owns the arrows, so they move the selection even with many sessions. The live detail panel was removed; row labels still carry time, project, and title.
+- **0.1.1** — keep arrow-key navigation working: open the pane in dialog mode (`holdToasts`), reopen an unfocused open pane so it can take the keyboard again, and show a visible hint when the pane did not get the keyboard.
 - **0.1.0** — first release.
 
 ## Development

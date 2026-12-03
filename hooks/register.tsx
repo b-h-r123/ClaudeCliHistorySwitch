@@ -11,8 +11,8 @@ import {
 import type { ScanStatus, SessionContext, SessionEntry } from '../types'
 import { activateSession, resumeCommand } from './activate'
 import { scanSessions, type ScanOptions, type ScanResult } from './scan'
-import { truncateCells, visibleSessions } from './sessions'
-import { buildPaneView, formatHeadlessSummary, type PaneView } from './view'
+import { truncateCells } from './sessions'
+import { buildPaneView, formatHeadlessSummary } from './view'
 
 const PANE_ID = 'history'
 
@@ -103,10 +103,6 @@ async function focusKey($: EngineInterface, key: string): Promise<void> {
   await $.ui.focus({ requestId: PANE_ID, key })
 }
 
-async function focusFirst($: EngineInterface, view: PaneView): Promise<void> {
-  await focusKey($, view.rows[0]?.key ?? 'filter')
-}
-
 async function toggleAll($: EngineInterface): Promise<void> {
   const next = !(await read($, isShowingAllAtom))
   await update($, isShowingAllAtom, () => next)
@@ -136,30 +132,6 @@ export async function resetFilterForOpen(
   await update($, filterAtom, () => '')
 }
 
-async function focusVisibleRow(
-  $: EngineInterface,
-  entries: readonly SessionEntry[],
-  preferredId: string,
-): Promise<void> {
-  const [filter, showAll] = await Promise.all([
-    read($, filterAtom),
-    read($, isShowingAllAtom),
-  ])
-  const visible = visibleSessions(entries, {
-    query: filter,
-    showCommandOnly: showAll,
-  })
-  const target = visible.find(entry => entry.id === preferredId) ?? visible[0]
-
-  try {
-    await $.ui.focus({
-      requestId: PANE_ID,
-      key: target === undefined ? 'filter' : `s:${target.id}`,
-    })
-  } catch {
-    // Focus is a request; the pane's own hint covers a refusal.
-  }
-}
 
 async function pick(
   $: EngineInterface,
@@ -261,8 +233,7 @@ export const register: Register = on => {
     }
 
     if (!wasOpen || !wasFocused) {
-      const focusedId = await read($, focusedIdAtom)
-      await focusVisibleRow($, result.entries, focusedId)
+      await focusKey($, 'list')
     }
 
     return {}
@@ -271,7 +242,7 @@ export const register: Register = on => {
   )
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
-    const { Box, Text, Button, Input } = $.ui.resolve(e)
+    const { Box, Text, Button, Input, Select } = $.ui.resolve(e)
 
     const [entries, context, filter, focusedId, isShowingAll, status, message] =
       await Promise.all([
@@ -326,34 +297,28 @@ export const register: Register = on => {
             void update($, filterAtom, () => value)
           }}
           onSubmit={() => {
-            void focusFirst($, view)
+            void focusKey($, 'list')
           }}
         />
 
-        <Box flexDirection="column">
-          {view.rows.length === 0 ? (
-            <Text dimColor>没有找到会话</Text>
-          ) : (
-            view.rows.map((row, index) => (
-              <Button
-                key={row.key}
-                plain
-                autoFocus={index === 0 || undefined}
-                onPress={press => pickRow(row.id, press.surface)}
-              >
-                <Text dimColor={row.isCommandOnly}>{row.label}</Text>
-              </Button>
-            ))
-          )}
-        </Box>
-
-        <Box flexDirection="column">
-          {view.detail.map((line, index) => (
-            <Text key={`detail:${index}`} dimColor>
-              {line}
-            </Text>
-          ))}
-        </Box>
+        {view.rows.length === 0 ? (
+          <Text dimColor>没有找到会话</Text>
+        ) : (
+          <Select
+            key="list"
+            options={view.rows.map(row => ({
+              value: row.id,
+              label: row.label,
+            }))}
+            value={
+              view.rows.some(row => row.id === focusedId)
+                ? focusedId
+                : view.rows[0]?.id
+            }
+            autoFocus
+            onSelect={(value, select) => pickRow(value, select.surface)}
+          />
+        )}
 
         {status === 'scanning' && <Text dimColor>正在扫描…</Text>}
         {message !== '' && (
@@ -396,14 +361,6 @@ export const register: Register = on => {
 
   on('ui.focus', { requestId: PANE_ID }, async ($, e, next) => {
     const element = e.element
-
-    if (typeof element === 'string' && element.startsWith('s:')) {
-      const id = element.slice(2)
-      if ((await read($, focusedIdAtom)) !== id) {
-        await update($, focusedIdAtom, () => id)
-      }
-    }
-
     const isFilter = element === 'filter'
     if ((await read($, isFilterFocusedAtom)) !== isFilter) {
       await update($, isFilterFocusedAtom, () => isFilter)
