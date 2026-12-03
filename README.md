@@ -51,11 +51,17 @@ Run `/history` in any Claude Code session.
 | Key | Action |
 | --- | --- |
 | `↑` / `↓` | Move the selection in the picker (it scrolls internally) |
-| `Enter` | Resume the selected session |
-| `f` | Focus the filter box |
-| `a` | Show/hide command-only sessions |
-| `r` | Rescan |
+| `Enter` | Resume the selected session, or run the selected action |
+| `Ctrl+X Tab` | Give the pane the keyboard if it opened without it |
 | `Esc` | Close the pane |
+
+The first three options in the picker are actions:
+
+- `↻ 刷新` — rescan the projects.
+- `◐ 显示/隐藏空会话` — toggle sessions that only ran slash commands.
+- `⌕ 筛选…` — focus the filter box.
+
+Press `↑` from the first session to reach them. The footer buttons do the same thing; `Tab` to them if you prefer the `f`/`a`/`r` hotkeys. While the picker has focus it owns printable keys, so letter hotkeys are not delivered there.
 
 **What `Enter` does**
 
@@ -86,7 +92,11 @@ The first `/history` of a session starts with an empty filter. Running `/history
 
 The pane can open without the keyboard. `focus` is a request: Claude Code refuses it while the prompt holds a draft or another pane/dialog has the keyboard. When that happens the pane shows a dim line saying it is not focused. Click the pane or press `Ctrl+X Tab` to give it the keyboard, then use `↑`/`↓` and `Enter`.
 
-Also note: `↑`/`↓` only move the selection; **`Enter` is what resumes the session**. If the pane is focused but shows nothing selectable, press `r` to rescan or clear the filter with `f`. A long list is fine: the picker scrolls internally, and `↑`/`↓` keep moving the selection.
+Also note: `↑`/`↓` only move the selection; **`Enter` is what resumes the session**. If the pane is focused but shows nothing selectable, choose `↻ 刷新` or `⌕ 筛选…` at the top of the picker. A long list is fine: the picker scrolls internally, and `↑`/`↓` keep moving the selection.
+
+**`f` / `a` / `r` do nothing**
+
+The picker owns printable keys while it has focus, so the pane's button hotkeys do not receive them. Use the three action options at the top of the picker (`↑` from the first session), or press `Tab` to reach the footer buttons and then use the hotkeys.
 
 **A session from another project does not switch in place**
 
@@ -98,6 +108,7 @@ The launcher waits 1.5 s and treats an immediate exit as a failure; the plugin t
 
 ## Changelog
 
+- **0.1.3** — make the actions reachable from the picker: the first three options are 刷新, 显示/隐藏空会话, and 筛选… (the native picker consumes printable keys, so `f`/`a`/`r` do not reach the pane's buttons). Also resets the filter-focus state when the picker takes the keyboard, so the footer hotkeys are not blocked when they do receive keys.
 - **0.1.2** — use a native `Select` picker instead of one button per row. Claude Code binds `↑`/`↓` to scrolling when a pane's content overflows; the picker owns the arrows, so they move the selection even with many sessions. The live detail panel was removed; row labels still carry time, project, and title.
 - **0.1.1** — keep arrow-key navigation working: open the pane in dialog mode (`holdToasts`), reopen an unfocused open pane so it can take the keyboard again, and show a visible hint when the pane did not get the keyboard.
 - **0.1.0** — first release.
@@ -129,7 +140,7 @@ MIT. See [LICENSE](LICENSE).
 ## 中文快速开始
 
 - 安装：`/plugin install session-history --marketplace b-h-r123/ClaudeCliHistorySwitch`
-- 使用：`/history`；`↑`/`↓` 移动选择，`Enter` 恢复，`f` 筛选，`a` 显示/隐藏空会话，`r` 刷新，`Esc` 关闭。
+- 使用：`/history`；`↑`/`↓` 移动选择，`Enter` 恢复；刷新/空会话/筛选在列表顶部，按 `↑` 到达后 `Enter`；`Esc` 关闭。
 - 上下键没反应时，面板可能没拿到键盘：点击面板或按 `Ctrl+X Tab`；面板未聚焦时会显示提示。
 - 同项目会话原地切换；其他项目会话在 Windows 新终端窗口打开，当前会话保持不变。
 - 只读本机会话文件，不联网。

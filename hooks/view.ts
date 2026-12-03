@@ -23,6 +23,27 @@ export type PaneView = {
   projectCount: number
 }
 
+export const ACTION_FILTER = 'act:filter'
+export const ACTION_ALL = 'act:all'
+export const ACTION_REFRESH = 'act:refresh'
+
+export type SelectOptionView = { value: string; label: string }
+
+export function buildSelectOptions(
+  rows: readonly PaneRow[],
+  isShowingAll: boolean,
+): SelectOptionView[] {
+  return [
+    { value: ACTION_REFRESH, label: '↻ 刷新' },
+    {
+      value: ACTION_ALL,
+      label: isShowingAll ? '◐ 隐藏空会话' : '◐ 显示空会话',
+    },
+    { value: ACTION_FILTER, label: '⌕ 筛选…' },
+    ...rows.map(row => ({ value: row.id, label: row.label })),
+  ]
+}
+
 export function buildPaneView(input: {
   entries: readonly SessionEntry[]
   query: string

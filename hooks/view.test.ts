@@ -1,7 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { SessionEntry } from '../types'
-import { buildPaneView, formatHeadlessSummary } from './view'
+import {
+  ACTION_ALL,
+  ACTION_FILTER,
+  ACTION_REFRESH,
+  buildPaneView,
+  buildSelectOptions,
+  formatHeadlessSummary,
+} from './view'
 
 function makeEntry(overrides: Partial<SessionEntry> & { id: string }): SessionEntry {
   return {
@@ -87,6 +94,24 @@ test('the focused id falls back to the first visible row', () => {
   })
 
   expect(view.detail[1]).toContain('b')
+})
+
+test('buildSelectOptions puts the actions first and keeps session values', () => {
+  const row = {
+    key: 's:a',
+    id: 'a',
+    isCurrent: false,
+    isCommandOnly: false,
+    label: 'A 会话',
+  }
+
+  expect(buildSelectOptions([row], false)).toEqual([
+    { value: ACTION_REFRESH, label: '↻ 刷新' },
+    { value: ACTION_ALL, label: '◐ 显示空会话' },
+    { value: ACTION_FILTER, label: '⌕ 筛选…' },
+    { value: 'a', label: 'A 会话' },
+  ])
+  expect(buildSelectOptions([], true)[1]?.label).toBe('◐ 隐藏空会话')
 })
 
 test('formatHeadlessSummary lists the newest sessions', () => {

@@ -12,7 +12,14 @@ import type { ScanStatus, SessionContext, SessionEntry } from '../types'
 import { activateSession, resumeCommand } from './activate'
 import { scanSessions, type ScanOptions, type ScanResult } from './scan'
 import { truncateCells } from './sessions'
-import { buildPaneView, formatHeadlessSummary } from './view'
+import {
+  ACTION_ALL,
+  ACTION_FILTER,
+  ACTION_REFRESH,
+  buildPaneView,
+  buildSelectOptions,
+  formatHeadlessSummary,
+} from './view'
 
 const PANE_ID = 'history'
 
@@ -100,6 +107,7 @@ async function refresh($: EngineInterface): Promise<ScanResult> {
 }
 
 async function focusKey($: EngineInterface, key: string): Promise<void> {
+  await update($, isFilterFocusedAtom, () => key === 'filter')
   await $.ui.focus({ requestId: PANE_ID, key })
 }
 
@@ -306,17 +314,24 @@ export const register: Register = on => {
         ) : (
           <Select
             key="list"
-            options={view.rows.map(row => ({
-              value: row.id,
-              label: row.label,
-            }))}
+            options={buildSelectOptions(view.rows, isShowingAll)}
             value={
               view.rows.some(row => row.id === focusedId)
                 ? focusedId
                 : view.rows[0]?.id
             }
             autoFocus
-            onSelect={(value, select) => pickRow(value, select.surface)}
+            onSelect={(value, select) => {
+              if (value === ACTION_FILTER) {
+                void focusKey($, 'filter')
+              } else if (value === ACTION_ALL) {
+                void toggleAll($)
+              } else if (value === ACTION_REFRESH) {
+                void refresh($)
+              } else {
+                pickRow(value, select.surface)
+              }
+            }}
           />
         )}
 
@@ -351,7 +366,7 @@ export const register: Register = on => {
 
         <Text dimColor>
           {truncateCells(
-            '↑↓ 选择 · Enter 恢复 · f 筛选 · a 空会话 · r 刷新 · Esc 关闭',
+            '↑↓ 选择 · Enter 恢复 · ↑ 到操作项 · Tab 按钮 · Esc 关闭',
             columns,
           )}
         </Text>
